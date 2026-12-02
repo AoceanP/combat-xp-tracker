@@ -903,6 +903,7 @@ public class CombatXpTrackerPlugin extends Plugin
 			trackPrayer();
 			updateCasts();
 			trackRunesAndAmmo();
+			updateForecasts();
 			int energy = client.getVarpValue(VarPlayerID.SA_ENERGY);
 			if (lastSpecEnergy >= 0 && energy < lastSpecEnergy)
 			{
@@ -2873,12 +2874,27 @@ public class CombatXpTrackerPlugin extends Plugin
 		killGoalBoxes.clear();
 	}
 
+	/**
+	 * WHAT: Redraws the sidebar panel, but only while it's open.
+	 * WHY: In combat the panel was rebuilt every tick even with the sidebar closed or on another
+	 *      plugin, which cost time for nothing. It catches up when it's opened (onActivate).
+	 * PRE: Any thread.
+	 * POST: A refresh is queued on the Swing thread; it does nothing while the panel is hidden.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	private void refreshPanelNow()
 	{
 		CombatXpTrackerPanel p = panel;
 		if (p != null)
 		{
-			SwingUtilities.invokeLater(p::refresh);
+			SwingUtilities.invokeLater(() ->
+			{
+				if (p.isShowing())
+				{
+					p.refresh();
+				}
+			});
 		}
 	}
 
@@ -3253,13 +3269,69 @@ public class CombatXpTrackerPlugin extends Plugin
 		return group != null && SlayerTaskMatcher.matches(task, group.getDisplayName());
 	}
 
+	// Worked out once per tick on the client thread; the overlay (every frame) and the panel
+	// (Swing thread) read these instead of working them out again from live game state.
+	private volatile List<LevelForecast.Row> killsToLevelNow = Collections.emptyList();
+	private volatile LevelForecast.CombatRow killsToCombatLevelNow;
+	private volatile List<LevelForecast.TaskGain> taskForecastNow = Collections.emptyList();
+
 	/**
-	 * Kills of the last target to each combat skill's next level, in skill order.
+	 * WHAT: Works out kills to level, kills to the next combat level and the task forecast.
+	 * WHY: The overlay asked for them on every frame (about 50 times a second) and the panel from
+	 *      the Swing thread, both reading XP that the client thread was changing.
+	 * PRE: Client thread; called once per tick.
+	 * POST: The cached values are replaced.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
 	 */
+	private void updateForecasts()
+	{
+		boolean wanted = config.killsToLevel();
+		killsToLevelNow = wanted ? computeKillsToLevel() : Collections.emptyList();
+		killsToCombatLevelNow = wanted ? computeKillsToCombatLevel() : null;
+		taskForecastNow = computeTaskForecast();
+	}
+
 	/**
-	 * @return kills of the monster being fought to the next combat level, or null
+	 * WHAT: Kills of the monster being fought to each combat skill's next level, in skill order.
+	 * WHY: Shown in the overlay and the panel.
+	 * PRE: Any thread.
+	 * POST: Nothing changes.
+	 * RETURN: the rows as of the last tick, never null
+	 * THROWS: Nothing.
+	 */
+	public List<LevelForecast.Row> getKillsToLevel()
+	{
+		return killsToLevelNow;
+	}
+
+	/**
+	 * WHAT: Kills of the monster being fought to the next combat level.
+	 * WHY: Shown in the overlay and the panel.
+	 * PRE: Any thread.
+	 * POST: Nothing changes.
+	 * RETURN: the row as of the last tick, or null
+	 * THROWS: Nothing.
 	 */
 	public LevelForecast.CombatRow getKillsToCombatLevel()
+	{
+		return killsToCombatLevelNow;
+	}
+
+	/**
+	 * WHAT: What the rest of the slayer task gives each skill.
+	 * WHY: Shown in the panel.
+	 * PRE: Any thread.
+	 * POST: Nothing changes.
+	 * RETURN: the gains as of the last tick, never null
+	 * THROWS: Nothing.
+	 */
+	public List<LevelForecast.TaskGain> getTaskForecast()
+	{
+		return taskForecastNow;
+	}
+
+	private LevelForecast.CombatRow computeKillsToCombatLevel()
 	{
 		if (lastTargetName == null || prayerLevel <= 0)
 		{
@@ -3281,7 +3353,7 @@ public class CombatXpTrackerPlugin extends Plugin
 		return LevelForecast.killsToCombatLevel(xp, perKill, prayerLevel);
 	}
 
-	public List<LevelForecast.Row> getKillsToLevel()
+	private List<LevelForecast.Row> computeKillsToLevel()
 	{
 		if (lastTargetName == null)
 		{
@@ -3310,7 +3382,7 @@ public class CombatXpTrackerPlugin extends Plugin
 	 * What the rest of the slayer task gives each skill, when you're fighting the task's
 	 * monster. Empty otherwise.
 	 */
-	public List<LevelForecast.TaskGain> getTaskForecast()
+	private List<LevelForecast.TaskGain> computeTaskForecast()
 	{
 		int remaining = slayerTaskRemaining;
 		if (remaining <= 0 || !isTargetOnTask())

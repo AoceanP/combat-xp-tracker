@@ -732,6 +732,20 @@ class CombatXpTrackerPanel extends PluginPanel
 
 	// ---- Refresh --------------------------------------------------------------
 
+	/**
+	 * WHAT: Brings the panel up to date as it's opened.
+	 * WHY: It isn't redrawn while hidden, so it catches up here.
+	 * PRE: Swing thread.
+	 * POST: The panel shows the latest numbers.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	@Override
+	public void onActivate()
+	{
+		refresh();
+	}
+
 	void refresh()
 	{
 		updateCombatCard();
