@@ -148,6 +148,10 @@ Twelve colour themes for the sidebar in the settings: Dark (the original, and th
 - Attack timer: while fighting, the ticks until your next attack show above your character, turning green when you can attack. It uses your weapon's attack speed (Rapid, spells and powered staves included), works for melee, ranged and magic, and isn't thrown off by your block animation when you take a hit. Off by default; turn it on under Overlays
 - Action pops: a short popup over your character for what you just did, such as *+ Scythe of Vitur* when you equip it, *Prayer potion (4 → 3)* when you drink a dose, or *+18 HP* when your food heals you. It only shows your own actions after the fact: no prayers, timers, counters or suggestions. Off by default; turn it on under Overlays
 
+## Support
+
+These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on [Ko-fi](https://ko-fi.com/aoceanp). Prefer crypto? Message me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
+
 ## Feedback
 - **Report bug** and **Suggest** buttons at the bottom of the panel open this repository's issues page
 
