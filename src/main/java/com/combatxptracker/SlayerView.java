@@ -35,6 +35,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JMenuItem;
@@ -45,6 +46,8 @@ import javax.swing.SwingConstants;
 import net.runelite.client.ui.DynamicGridLayout;
 import net.runelite.client.ui.FontManager;
 import net.runelite.client.util.QuantityFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The Slayer tab: your task, the task guide, points, what the next tasks are likely to be,
@@ -64,6 +67,13 @@ class SlayerView extends JPanel
 	private static final Color BAR_GREY = new Color(130, 130, 130);
 	// Past even odds without the drop: the red the Monsters tab uses for dry streaks.
 	private static final Color DRY = new Color(235, 110, 100);
+	private static final Logger TIMING_LOGGER = LoggerFactory.getLogger(SlayerView.class);
+	/** An update this slow is written to the client log, with what each step cost. */
+	private static final long SLOW_UPDATE_MILLIS = 500;
+	/** A step (a card, or gathering its inputs) at least this slow is named in that log line. */
+	private static final long SLOW_STEP_MILLIS = 50;
+	/** The client log gets at most this many slow-update lines per session, so a slow tab can't flood it. */
+	private static final int MAX_SLOW_LOGS = 5;
 
 	private final CombatXpTrackerPlugin plugin;
 	private final CombatXpTrackerConfig config;
@@ -82,6 +92,10 @@ class SlayerView extends JPanel
 	private final JLabel emptyLog = new JLabel();
 	private final JLabel clearLog;
 	private String viewKey;
+	/** Slow-update lines written so far, capped at MAX_SLOW_LOGS. */
+	private int slowLogs;
+	/** Whether update has run before; the first one also pays for class loading. */
+	private boolean updatedBefore;
 	private final java.util.Map<String, String> cardKeys = new java.util.HashMap<>();
 	// Which list "Your tasks" shows: 0 fastest XP, 1 most GP, 2 slowest.
 	private int rankTab;
@@ -123,8 +137,20 @@ class SlayerView extends JPanel
 		add(logCard);
 	}
 
+	/**
+	 * WHAT: Brings the Slayer tab up to date.
+	 * FUNCTION: It skips everything when nothing it shows changed, then rebuilds only the cards whose inputs changed.
+	 * Each step is timed, and a slow update is written to the client log naming the slow cards and the data sizes.
+	 * WHY: Issue #3 reports the tab freezing for up to 30 seconds on a big save, and it can't be
+	 * reproduced here; the log line tells us which card it is from the player's client.log.
+	 * PRE: Swing thread.
+	 * POST: The cards show the latest numbers; at most one warning is logged, and at most MAX_SLOW_LOGS a session.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
 	void update()
 	{
+		long started = System.nanoTime();
 		SlayerStatus status = plugin.getSlayerStatus();
 		int taskSuperiors = plugin.getCurrentTaskSuperiors();
 		int taskKills = plugin.getCurrentTaskKills();
@@ -142,10 +168,14 @@ class SlayerView extends JPanel
 			return;
 		}
 		viewKey = key;
+		StringBuilder slow = new StringBuilder();
+		long step = timed(slow, "inputs", started);
 
 		List<SlayerTaskRecord> tasks = plugin.getSlayerTasks();
+		step = timed(slow, "tasks", step);
 		List<TaskStats> history = TaskStats.group(tasks, price);
 		TaskForecast forecast = plugin.getTaskRunForecast();
+		step = timed(slow, "history", step);
 		// Each card is rebuilt only when what it shows changed: a kill used to rebuild the whole
 		// tab every few seconds, closing any tooltip or menu open on the log or the odds.
 		String log = plugin.getSlayerLogRevision() + "|" + price + "|" + plugin.getConfigRevision();
@@ -154,39 +184,91 @@ class SlayerView extends JPanel
 		{
 			updateStatus(status, forecast, taskSuperiors);
 		}
+		step = timed(slow, "status", step);
 		if (changed("guide", guide + "|" + log + "|" + taskArea + "|" + plugin.getAreaRevision() + "|" + potions
 			+ "|" + status.getRemaining() + "|" + run))
 		{
 			updateGuide(guide, tasks, price, taskArea, potions, status.getRemaining(), forecast);
 		}
+		step = timed(slow, "guide", step);
 		if (changed("points", String.valueOf(status)))
 		{
 			updatePoints(status);
 		}
+		step = timed(slow, "points", step);
 		if (changed("odds", odds + "|" + log + "|" + status.getMaster() + "|" + status.getTask()))
 		{
 			updateOdds(odds, history, status.getMaster(), status.getTask());
 		}
+		step = timed(slow, "odds", step);
 		if (changed("sources", sources + "|" + plugin.getMasterOddsKey()))
 		{
 			updateSources(sources);
 		}
+		step = timed(slow, "sources", step);
 		SuperiorMonsters.UniqueLuck[] uniques = plugin.getSuperiorLuck();
+		step = timed(slow, "superiorLuck", step);
 		if (changed("superiors", log + "|" + taskSuperiors + "|" + taskKills + "|" + (status.getTask() != null)
 			+ "|" + java.util.Arrays.toString(uniques)))
 		{
 			updateSuperiors(tasks, taskSuperiors, taskKills, status.getTask() != null, uniques);
 		}
+		step = timed(slow, "superiors", step);
 		if (changed("ranking", log + "|" + rankTab))
 		{
 			updateRanking(history);
 		}
+		step = timed(slow, "ranking", step);
 		if (changed("log", log))
 		{
 			updateLog(tasks, price);
 		}
+		timed(slow, "log", step);
 		revalidate();
 		repaint();
+		long total = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+		if (total >= SLOW_UPDATE_MILLIS && slowLogs < MAX_SLOW_LOGS)
+		{
+			slowLogs++;
+			String steps = slow.length() > 0 ? slow.toString() : " no step over " + SLOW_STEP_MILLIS + " ms";
+			TIMING_LOGGER.warn("Slayer tab update took {} ms ({} tasks, {} task types, first update {}):{}", total,
+				tasks.size(), history.size(), !updatedBefore, steps);
+		}
+		updatedBefore = true;
+	}
+
+	/**
+	 * WHAT: Ends one timed step of an update.
+	 * FUNCTION: It measures the time since from and hands it to note.
+	 * WHY: The slow-update log line names the step that cost the time.
+	 * PRE: from is a System.nanoTime() reading.
+	 * POST: slow may have one more entry.
+	 * RETURN: the time now, which starts the next step
+	 * THROWS: Nothing.
+	 */
+	private static long timed(StringBuilder slow, String name, long from)
+	{
+		long now = System.nanoTime();
+		note(slow, name, now - from);
+		return now;
+	}
+
+	/**
+	 * WHAT: Notes one step's time when it was slow.
+	 * FUNCTION: When nanos is at least SLOW_STEP_MILLIS, it adds " name=ms" to slow.
+	 * WHY: Only slow steps belong in the log line; kept apart from the clock so it can be tested exactly.
+	 * PRE: nanos is not negative.
+	 * POST: slow may have one more entry.
+	 * RETURN: Nothing.
+	 * THROWS: Nothing.
+	 */
+	static void note(StringBuilder slow, String name, long nanos)
+	{
+		long millis = TimeUnit.NANOSECONDS.toMillis(nanos);
+		if (millis >= SLOW_STEP_MILLIS)
+		{
+			slow.append(' ').append(name).append('=').append(millis).append("ms");
+		}
 	}
 
 	/**

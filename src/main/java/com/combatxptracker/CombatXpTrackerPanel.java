@@ -41,6 +41,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import javax.swing.BorderFactory;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
@@ -55,6 +56,7 @@ import javax.swing.JTextField;
 import javax.swing.ScrollPaneConstants;
 import javax.swing.Scrollable;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -68,6 +70,8 @@ import net.runelite.client.ui.PluginPanel;
 import net.runelite.client.ui.components.IconTextField;
 import net.runelite.client.util.LinkBrowser;
 import net.runelite.client.util.QuantityFormatter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * The sidebar (2.2):
@@ -276,6 +280,15 @@ class CombatXpTrackerPanel extends PluginPanel
 		return card;
 	}
 
+	/**
+	 * WHAT: Builds the Goals, Monsters and Slayer tab row and the area under it.
+	 * FUNCTION: Each tab label opens its view through openTab and remembers its view and name; Goals is shown first.
+	 * WHY: One row of tabs keeps the sidebar short.
+	 * PRE: Swing thread, while the panel is being built.
+	 * POST: The tabs exist and Goals is open.
+	 * RETURN: the tab row with the content area under it
+	 * THROWS: Nothing.
+	 */
 	private JPanel buildTabs()
 	{
 		JPanel row = new JPanel(new GridLayout(1, 3, 4, 0));
@@ -290,8 +303,9 @@ class CombatXpTrackerPanel extends PluginPanel
 		for (int i = 0; i < names.length; i++)
 		{
 			JComponent view = views[i];
-			JLabel tab = UiKit.tab(names[i], null, () -> showTab(view));
+			JLabel tab = UiKit.tab(names[i], null, () -> openTab(view));
 			tab.putClientProperty(TAB_VIEW, view);
+			view.putClientProperty(TAB_NAME, names[i]);
 			mainTabs.add(tab);
 			row.add(tab);
 		}
@@ -306,29 +320,71 @@ class CombatXpTrackerPanel extends PluginPanel
 	}
 
 	private static final String TAB_VIEW = "cxt.tabView";
+	private static final String TAB_NAME = "cxt.tabName";
+	private static final Logger TIMING_LOGGER = LoggerFactory.getLogger(CombatXpTrackerPanel.class);
+	/** Opening a tab this slowly, first layout and paint included, is written to the client log. */
+	private static final long SLOW_TAB_MILLIS = 1_000;
 	// Space between the rows of a tab.
 	private static final int ROW_GAP = 6;
 
 	/**
-	 * WHAT: Shows one tab's content and marks its tab as selected.
-	 * WHY: Only the open tab is laid out, so a long Slayer tab doesn't leave empty space under Goals.
-	 * PRE: view is one of the three tab views.
-	 * POST: The content area holds the view, brought up to date; the tabs are restyled.
+	 * WHAT: Opens a tab the player clicked, timing it.
+	 * FUNCTION: It runs showTab, then, after Swing's first layout and paint pass for it, logs one warning when the
+	 * whole open took SLOW_TAB_MILLIS or more, split into swapping the view, updating it and laying out and painting.
+	 * WHY: Issue #3 is a Slayer tab that froze for up to 30 seconds and can't be reproduced here; the split says
+	 * whether the time went to our update or to Swing. Only clicks are timed, not the first Goals tab at startup.
+	 * PRE: Swing thread; view is one of the three tab views.
+	 * POST: As showTab; at most one warning is logged per click.
 	 * RETURN: Nothing.
 	 * THROWS: Nothing.
 	 */
-	private void showTab(JComponent view)
+	private void openTab(JComponent view)
 	{
+		long[] stamps = showTab(view);
+		String name = String.valueOf(view.getClientProperty(TAB_NAME));
+		// Queued behind the layout and paint pass that showTab's revalidate and repaint just asked for.
+		SwingUtilities.invokeLater(() ->
+		{
+			long painted = System.nanoTime();
+			long total = TimeUnit.NANOSECONDS.toMillis(painted - stamps[0]);
+			if (total >= SLOW_TAB_MILLIS)
+			{
+				TIMING_LOGGER.warn("Opening the {} tab took {} ms (swap {} ms, update {} ms, layout and paint {} ms)",
+					name, total, TimeUnit.NANOSECONDS.toMillis(stamps[1] - stamps[0]),
+					TimeUnit.NANOSECONDS.toMillis(stamps[2] - stamps[1]),
+					TimeUnit.NANOSECONDS.toMillis(painted - stamps[2]));
+			}
+		});
+	}
+
+	/**
+	 * WHAT: Shows one tab's content and marks its tab as selected.
+	 * FUNCTION: It swaps the view in, restyles the tabs, updates the view and asks Swing to lay it out and paint it.
+	 * WHY: Only the open tab is laid out, so a long Slayer tab doesn't leave empty space under Goals.
+	 * PRE: view is one of the three tab views.
+	 * POST: The content area holds the view, brought up to date; the tabs are restyled.
+	 * RETURN: System.nanoTime() at the start, after the swap and after the update, for openTab's timing
+	 * THROWS: Nothing.
+	 */
+	private long[] showTab(JComponent view)
+	{
+		long started = System.nanoTime();
 		tabContent.removeAll();
 		tabContent.add(view, BorderLayout.CENTER);
 		for (JLabel tab : mainTabs)
 		{
 			UiKit.select(tab, tab.getClientProperty(TAB_VIEW) == view);
 		}
+		long swapped = System.nanoTime();
 		// Closed tabs aren't kept up to date, so this one catches up now.
 		updateOpenTab();
+		long updated = System.nanoTime();
 		tabContent.revalidate();
 		tabContent.repaint();
+		return new long[]
+		{
+			started, swapped, updated
+		};
 	}
 
 	private JPanel buildGoalsView()
