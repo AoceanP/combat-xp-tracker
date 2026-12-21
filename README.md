@@ -148,6 +148,21 @@ Twelve colour themes for the sidebar in the settings: Dark (the original, and th
 - Attack timer: while fighting, the ticks until your next attack show above your character, turning green when you can attack. It uses your weapon's attack speed (Rapid, spells and powered staves included), works for melee, ranged and magic, and isn't thrown off by your block animation when you take a hit. Off by default; turn it on under Overlays
 - Action pops: a short popup over your character for what you just did, such as *+ Scythe of Vitur* when you equip it, *Prayer potion (4 → 3)* when you drink a dose, or *+18 HP* when your food heals you. It only shows your own actions after the fact: no prayers, timers, counters or suggestions. Off by default; turn it on under Overlays
 
+## More plugins
+
+All free on the Plugin Hub. Click a name to see it, or search for it in RuneLite's Plugin Hub.
+
+| Plugin | What it does |
+|---|---|
+| [Immersive Skilling](https://runelite.net/plugin-hub/show/immersive-skilling) | Logs pile up, catches fly into a basket, ore bounces out and metal comes out red-hot, across every skill. |
+| [Immersive Drops](https://runelite.net/plugin-hub/show/immersive-drops) | A celebration around you for valuable drops, pets and new collection log slots. |
+| [Immersive World](https://runelite.net/plugin-hub/show/immersive-world) | The ground reacts to you, rain changes by region, and the world comes alive. |
+| [Immersive Pets](https://runelite.net/plugin-hub/show/immersive-pets) | Your pet celebrates level ups, gasps at drops, cheers at bosses and naps when you're AFK. |
+| [Immersive Diaries](https://runelite.net/plugin-hub/show/immersive-diaries) | A burst in each region's style when you finish an Achievement Diary task or tier. |
+| [Immersive Questing](https://runelite.net/plugin-hub/show/immersive-questing) | A golden ceremony when you finish a quest, with your rewards floating down to you. |
+| [Immersive Hitsplats](https://runelite.net/plugin-hub/show/immersive-hitsplats) | Poison bubbles, burn embers and max hit sparks around hitsplats, plus +HP and +Prayer pops. |
+| [Grindset](https://runelite.net/plugin-hub/show/grindset) | XP/hr, profit per hour and time to level for every skilling method you grind. |
+
 ## Support
 
 These plugins are free and always will be. If one has added something to your game and you'd like to say thanks, you can leave a tip on Ko-fi. Prefer crypto? Add me on Discord: `quantumcat9875`. Tips are never expected, and they don't unlock anything.
